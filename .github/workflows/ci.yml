@@ -1,0 +1,132 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        # Version (1.97.0) and the rustfmt + clippy components are pinned in
+        # rust-toolchain.toml, so the no-arg install reads that file - the Rust
+        # version lives in exactly one place and CI matches local dev exactly.
+        # A minimal profile keeps the install lean; rustfmt/clippy still come in
+        # as toml components.
+        run: |
+          rustup set profile minimal
+          rustup toolchain install
+
+      # Formatting is purely syntactic: it needs rustfmt (installed above) but
+      # neither the MSVC build environment nor the cargo cache. run.ps1 -Fmt
+      # exits before its vcvarsall/MSVC setup for exactly that reason, so running
+      # it here - before the cache restore and MSVC setup - gives fast,
+      # unambiguous feedback on the most common and easiest-to-fix failure.
+      # --check leaves the working tree untouched, exits non-zero on any diff,
+      # and reuses the exact command developers run locally.
+      - name: Check formatting
+        run: .\run.ps1 -Fmt --check
+
+      - name: Test search and sort UI
+        run: node --test ui\tests\frecency.test.cjs
+
+      # Registry archives and Git checkouts are independent of the Rust target.
+      # release.yml uses this exact path list and key so both release matrix
+      # legs can restore the default-branch cache instead of downloading the
+      # same crates separately.
+      - name: Cache Cargo downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-deps-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-deps-
+
+      # Populate the shared source cache for both release targets. `cargo fetch`
+      # only resolves and downloads crates; it does not require the targets to
+      # be installed or compile any code.
+      - name: Fetch x64 and arm64 dependencies
+        run: |
+          cargo fetch --locked --manifest-path src-tauri\Cargo.toml --target x86_64-pc-windows-msvc
+          cargo fetch --locked --manifest-path src-tauri\Cargo.toml --target aarch64-pc-windows-msvc
+
+      # Compiled artifacts are profile, toolchain, and target specific, so keep
+      # CI's target/ cache separate from the architecture-neutral downloads.
+      - name: Cache CI build output
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target
+          key: ${{ runner.os }}-ci-target-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-target-
+
+      # vcvarsall only updates the current process, while each Actions step
+      # starts a fresh PowerShell process. Persist the variables it changes so
+      # both compilation steps below receive the same MSVC environment.
+      - name: Set up MSVC environment
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe not found."
+          }
+
+          $vsPath = & $vswhere -latest -products * -property installationPath | Select-Object -First 1
+          if (-not $vsPath) {
+            throw "No Visual Studio installation found."
+          }
+
+          $vcvarsall = Join-Path $vsPath 'VC\Auxiliary\Build\vcvarsall.bat'
+          if (-not (Test-Path $vcvarsall)) {
+            throw "vcvarsall.bat not found."
+          }
+
+          $currentEnvironment = @{}
+          Get-ChildItem Env: | ForEach-Object {
+            $currentEnvironment[$_.Name] = $_.Value
+          }
+
+          $msvcEnvironmentLines = cmd /c "`"$vcvarsall`" x64 >nul 2>&1 && set"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to load the MSVC environment."
+          }
+
+          $msvcEnvironment = @{}
+          $msvcEnvironmentLines | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              $msvcEnvironment[$matches[1]] = $matches[2]
+            }
+          }
+
+          foreach ($name in $msvcEnvironment.Keys) {
+            if (-not $currentEnvironment.ContainsKey($name) -or
+                $currentEnvironment[$name] -ne $msvcEnvironment[$name]) {
+              "$name=$($msvcEnvironment[$name])" |
+                Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            }
+          }
+
+      - name: Run Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      # Deliberately exclude ignored live UI tests (tests/ui_smoke.rs):
+      # they require an interactive desktop session + real clipboard/WebView2.
+      - name: Run fast tests
+        working-directory: src-tauri
+        run: cargo test --lib

@@ -1,0 +1,88 @@
+name: pages
+
+# Publish Clipster's landing / download page to GitHub Pages.
+#
+# Uses the official Pages actions (upload-pages-artifact, deploy-pages) plus
+# the `gh` CLI to resolve the latest release and template direct download links
+# into the page.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  # Refresh the download links whenever a new release is published.
+  release:
+    types: [published]
+  # Build (but don't deploy) on PRs that touch the site, as a sanity check.
+  pull_request:
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Allow one deploy at a time; don't cancel an in-progress publish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+# Opt into Node24 for JavaScript actions.
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Point the download buttons at the latest release's installers. The
+      # asset names embed the version, so resolve it at build time; fall back
+      # to the generic /releases/latest page if no release exists yet (the
+      # page also has a client-side fallback for the same case).
+      - name: Inject latest release into download links
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          version="$(gh release view --repo "$REPO" --json tagName --jq '.tagName' 2>/dev/null | sed 's/^v//')"
+          if [ -n "$version" ]; then
+            x64="https://github.com/${REPO}/releases/download/v${version}/clipster_${version}_x64-setup.exe"
+            arm64="https://github.com/${REPO}/releases/download/v${version}/clipster_${version}_arm64-setup.exe"
+            label="v${version}"
+          else
+            x64="https://github.com/${REPO}/releases/latest"
+            arm64="https://github.com/${REPO}/releases/latest"
+            label="latest release"
+          fi
+          sed -i \
+            -e "s|{{X64_URL}}|${x64}|g" \
+            -e "s|{{ARM64_URL}}|${arm64}|g" \
+            -e "s|{{VERSION}}|${label}|g" \
+            site/index.html
+          echo "Resolved release: ${label}"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to Pages
+    # Only deploy from main / releases / manual runs - never from a PR.
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

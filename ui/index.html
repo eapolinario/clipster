@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Clipster</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M21 21l-4.3-4.3M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+      </svg>
+      <input
+        id="search"
+        type="search"
+        placeholder="Search your clipboard history…"
+        autocomplete="off"
+        spellcheck="false"
+        autofocus
+      />
+      <button
+        id="sort-toggle"
+        type="button"
+        class="sort-toggle"
+        aria-pressed="false"
+        title="Sort by recent clipboard use. Select to sort by paste count and time since the last copy or paste. Pinned clips stay first."
+      >
+        Recency
+      </button>
+    </header>
+    <div id="sort-error" class="sort-error" role="alert" hidden></div>
+
+    <div id="label-bar" class="label-bar" hidden></div>
+
+    <main class="split">
+      <div class="list-pane">
+        <ul id="list"></ul>
+        <div id="empty" class="empty" hidden></div>
+        <div class="history-controls">
+          <p id="history-error" role="alert" hidden></p>
+          <button id="load-more" type="button" hidden>Load more</button>
+        </div>
+      </div>
+      <div
+        id="splitter"
+        class="splitter"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the clip list"
+        title="Drag to resize, or focus and use the arrow keys"
+        tabindex="0"
+      ></div>
+      <section class="preview-pane">
+        <div class="preview-header">
+          <div id="preview-meta" class="preview-meta"></div>
+          <button
+            id="edit-clip"
+            type="button"
+            class="preview-edit"
+            title="Edit selected clip (Ctrl+E)"
+            hidden
+          >
+            Edit
+          </button>
+        </div>
+        <div id="preview-body" class="preview-body"></div>
+        <div id="preview-labels" class="preview-labels" hidden>
+          <div id="preview-chips" class="chips"></div>
+          <input
+            id="label-input"
+            class="label-input"
+            list="label-options"
+            placeholder="+ add label"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <datalist id="label-options"></datalist>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span id="status" class="status"></span>
+      <span class="hints">
+        <kbd>↑</kbd><kbd>↓</kbd> navigate · <kbd>Dbl-click</kbd>/<kbd>Enter</kbd> paste ·
+        <kbd>Ctrl</kbd>+<kbd>E</kbd> edit · <kbd>Ctrl</kbd>+<kbd>D</kbd> delete ·
+        <kbd>Ctrl</kbd>+<kbd>P</kbd> pin · <kbd>Esc</kbd> cancel/hide
+      </span>
+      <button
+        id="ocr-toggle"
+        type="button"
+        class="ocr-toggle"
+        aria-pressed="false"
+        title="Index text inside images (screenshots) locally so they become searchable. Runs on-device; off by default."
+      >
+        OCR: off
+      </button>
+      <button
+        id="embed-toggle"
+        type="button"
+        class="ocr-toggle"
+        aria-pressed="false"
+        title="Make screenshots searchable by meaning using a local CLIP model. One-time model download (~600 MB); runs fully on-device. Off by default."
+      >
+        Image search: off
+      </button>
+      <button id="clear" type="button" class="clear">Clear unpinned</button>
+      <button
+        id="settings"
+        type="button"
+        class="about-btn"
+        title="Settings"
+        aria-label="Settings"
+      >
+        ⚙
+      </button>
+      <button
+        id="about"
+        type="button"
+        class="about-btn"
+        title="About Clipster"
+        aria-label="About Clipster"
+      >
+        ⓘ
+      </button>
+    </footer>
+
+    <div id="about-overlay" class="about-overlay" hidden>
+      <div
+        class="about-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="About Clipster"
+      >
+        <button
+          id="about-close"
+          type="button"
+          class="about-close"
+          title="Close"
+          aria-label="Close"
+        >
+          ×
+        </button>
+        <img
+          id="about-icon"
+          class="about-icon"
+          alt="Clipster"
+          width="96"
+          height="96"
+        />
+        <div id="about-version" class="about-version"></div>
+        <blockquote id="about-quote" class="about-quote"></blockquote>
+        <button id="about-feedback" type="button" class="about-feedback">
+          Send feedback
+        </button>
+      </div>
+    </div>
+
+    <div id="settings-overlay" class="about-overlay" hidden>
+      <div
+        class="settings-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+      >
+        <button
+          id="settings-close"
+          type="button"
+          class="about-close"
+          title="Close"
+          aria-label="Close"
+        >
+          ×
+        </button>
+        <h2 class="settings-title">Settings</h2>
+
+        <div class="setting-row">
+          <div class="setting-label">
+            <div class="setting-name">Global toggle hotkey</div>
+            <div class="setting-desc">
+              Shows or hides Clipster from any app. Needs Ctrl, Alt, or the
+              Windows key.
+            </div>
+          </div>
+          <button
+            id="hotkey-capture"
+            type="button"
+            class="hotkey-capture"
+            title="Click, then press the key combination you want"
+          >
+            <span id="hotkey-display" class="hotkey-display"></span>
+          </button>
+        </div>
+
+        <div id="hotkey-error" class="settings-error" role="alert" hidden></div>
+
+        <div class="settings-actions">
+          <button id="hotkey-reset" type="button" class="settings-btn">
+            Reset to default
+          </button>
+          <button
+            id="hotkey-save"
+            type="button"
+            class="settings-btn primary"
+            disabled
+          >
+            Save
+          </button>
+        </div>
+
+        <div class="setting-row divided">
+          <div class="setting-label">
+            <label class="setting-name" for="open-at-cursor">
+              Open where you are typing
+            </label>
+            <div id="open-at-cursor-desc" class="setting-desc">
+              Puts Clipster just clear of the text insertion point in the app
+              you were using, and above it when there is no room below. Apps
+              that report no insertion point fall back to the mouse pointer.
+              Turn this off to open in the center of the screen instead.
+            </div>
+          </div>
+          <input
+            id="open-at-cursor"
+            type="checkbox"
+            role="switch"
+            class="settings-switch"
+            aria-describedby="open-at-cursor-desc"
+          />
+        </div>
+
+        <div
+          id="open-at-cursor-error"
+          class="settings-error"
+          role="alert"
+          hidden
+        ></div>
+
+        <div class="setting-row divided">
+          <div class="setting-label">
+            <label class="setting-name" for="launch-at-startup">
+              Launch at system startup
+            </label>
+            <div id="launch-at-startup-desc" class="setting-desc">
+              Starts Clipster quietly in the system tray when you sign in to
+              Windows.
+            </div>
+          </div>
+          <input
+            id="launch-at-startup"
+            type="checkbox"
+            role="switch"
+            class="settings-switch"
+            aria-describedby="launch-at-startup-desc"
+          />
+        </div>
+
+        <div
+          id="launch-at-startup-error"
+          class="settings-error"
+          role="alert"
+          hidden
+        ></div>
+
+        <div class="setting-row divided">
+          <div class="setting-label">
+            <div class="setting-name">Updates</div>
+            <div id="update-status" class="setting-desc" aria-live="polite"></div>
+          </div>
+          <button id="update-check" type="button" class="settings-btn update-check">
+            Check for updates
+          </button>
+        </div>
+
+        <div id="update-actions" class="settings-actions compact" hidden>
+          <button id="update-notes" type="button" class="settings-btn">
+            Release notes
+          </button>
+          <button
+            id="update-install"
+            type="button"
+            class="settings-btn primary"
+            hidden
+          >
+            Update and restart
+          </button>
+        </div>
+
+        <div id="update-error" class="settings-error" role="alert" hidden></div>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

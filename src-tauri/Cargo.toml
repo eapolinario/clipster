@@ -1,0 +1,91 @@
+[package]
+name = "clipster"
+version = "0.6.0"
+description = "A Tauri App"
+authors = ["you"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "clipster_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+# Single-instance guard: a second launch focuses the running window instead of
+# starting a rival process (two clipboard monitors break capture, and each only
+# refreshes its own window). See the `run()` builder below.
+tauri-plugin-single-instance = "2"
+# Opens the GitHub "new issue" link from the About dialog in the user's
+# default browser (the CSP blocks external navigation from the webview).
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+arboard = "3"
+clipboard-master = "4"
+image = { version = "0.25", default-features = false, features = ["png"] }
+sha2 = "0.10"
+base64 = "0.22"
+# At-rest encryption of clip contents: AES-256-GCM (pure Rust) with the data
+# key sealed by Windows DPAPI (the `windows` crate, declared per-target below).
+aes-gcm = "0.10"
+rand = "0.8"
+
+# Local CLIP embeddings for opt-in semantic image search (phase 2). candle is
+# pure Rust (no native onnxruntime), so it builds cleanly on Windows ARM64.
+candle-core = "0.8"
+candle-nn = "0.8"
+candle-transformers = "0.8"
+tokenizers = { version = "0.20", default-features = false, features = ["onig"] }
+# One-time model download (HTTPS, follows redirects, bundled CA roots), and the
+# in-app update check and installer download from GitHub releases.
+ureq = "2"
+# Resolves the release-download redirects that `updater` follows by hand.
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+# Opt-in (ignored) live-UI smoke test drives the running app's WebView2 over
+# the DevTools Protocol via a plain (ws://) websocket — no TLS needed.
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+# The OS hotkey manager that tauri-plugin-global-shortcut wraps internally.
+# Used directly by shortcut.rs's tests to exercise the real Win32
+# RegisterHotKey/UnregisterHotKey path headlessly (no Tauri runtime / WebView).
+# Pinned to the same 0.8 the plugin resolves, so `Shortcut` is the same type.
+global-hotkey = "0.8"
+
+# Windows OCR (Windows.Media.Ocr) for opt-in image text indexing, plus DPAPI
+# (Win32_Security_Cryptography) for sealing the at-rest encryption key.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Foundation",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_Security_Cryptography",
+    "Win32_Foundation",
+    # Restoring focus to the previously active app and simulating the Ctrl+V
+    # paste keystroke (see `focus.rs`).
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    # Reading the caret of the app being pasted into, so the window opens where
+    # the text will land (see `caret.rs`). UI Automation covers the apps that
+    # draw their own caret; Gdi is ClientToScreen; Ole is the SAFEARRAY helpers
+    # UI Automation returns its rectangles in.
+    "Win32_UI_Accessibility",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Ole",
+] }

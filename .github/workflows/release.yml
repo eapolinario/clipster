@@ -1,0 +1,179 @@
+name: release
+
+# Build Windows installers for amd64 (x64) and arm64, and attach them to a
+# GitHub Release. Triggered by pushing a version tag (e.g. v0.1.0).
+#
+# Runs entirely on GitHub-hosted `windows-latest`. One x64 image builds *both*
+# installers: the arm64 leg cross-compiles via `run.ps1 -Target arm64` (loads
+# vcvarsall x64_arm64), the same path documented for local builds in the
+# README.
+#
+# Uses first-party `actions/*` steps only: the Rust toolchain is installed with
+# raw `rustup`, dependencies are cached with `actions/cache`, and release assets
+# are uploaded with the `gh` CLI.
+on:
+  push:
+    tags:
+      - 'v*'
+  # Allow building from the Actions tab without cutting a release (dry run).
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Opt into Node24 for JavaScript actions.
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc,  arch: x64 }
+          - { target: aarch64-pc-windows-msvc, arch: arm64 }
+
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Fail fast (before any build work) if the pushed tag doesn't match
+      # Cargo.toml's [package].version - tauri.conf.json has no "version" of
+      # its own and falls back to Cargo.toml, so that's the single source of
+      # truth installer filenames are derived from.
+      - name: Verify tag matches Cargo.toml version
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        shell: pwsh
+        run: |
+          $manifestVersion = (Select-String -Path src-tauri\Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $tagVersion = "${{ github.ref_name }}" -replace '^v', ''
+          if ($manifestVersion -ne $tagVersion) {
+            throw "Tag v$tagVersion does not match src-tauri/Cargo.toml version $manifestVersion - bump the manifest (see release.ps1) before tagging."
+          }
+          Write-Host "Tag v$tagVersion matches Cargo.toml version $manifestVersion"
+
+      # Install Rust with rustup.
+      - name: Set up Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+
+      # Registry archives and Git checkouts are independent of the app target.
+      # Use the same paths and key as CI so both matrix legs can restore the
+      # default-branch cache populated for x64 and arm64. Compiled target/
+      # artifacts are intentionally excluded because they are architecture
+      # specific and tag-scoped caches cannot help the next release tag.
+      - name: Restore Cargo downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-deps-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-deps-
+
+      # Both matrix legs run on an x64 host; matrix.target only controls the
+      # app's cross-compilation target. Download Tauri's official prebuilt host
+      # CLI instead of spending ~20 minutes compiling it from source per leg.
+      # src-tauri/windows/installer.nsi is this version's NSIS template plus a
+      # Clipster change; re-sync it when you change TAURI_CLI_VERSION.
+      - name: Install tauri-cli
+        shell: pwsh
+        env:
+          TAURI_CLI_VERSION: '2.11.4'
+          TAURI_CLI_X64_SHA256: '0743e30a661a35d63339b24cf63828f97ba5389a1d7f13b368a542794dd0a3f3'
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'cargo-tauri.zip'
+          $cargoBin = Join-Path $HOME '.cargo\bin'
+          $asset = 'cargo-tauri-x86_64-pc-windows-msvc.zip'
+          $url = "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$env:TAURI_CLI_VERSION/$asset"
+
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $env:TAURI_CLI_X64_SHA256) {
+            throw "cargo-tauri checksum mismatch: expected $env:TAURI_CLI_X64_SHA256, got $actualSha256"
+          }
+
+          New-Item -ItemType Directory -Path $cargoBin -Force | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $cargoBin -Force
+
+          $actualVersion = (cargo tauri --version) -join "`n"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Failed to run the downloaded cargo-tauri binary.'
+          }
+          $expectedVersion = "tauri-cli $env:TAURI_CLI_VERSION"
+          if ($actualVersion.Trim() -ne $expectedVersion) {
+            throw "cargo-tauri version mismatch: expected '$expectedVersion', got '$actualVersion'"
+          }
+          Write-Host "Installed $expectedVersion"
+
+      # run.ps1 loads the matching MSVC environment (native, or x64_arm64
+      # cross for arm64) and runs `cargo tauri build --target <triple>` - the
+      # same command a human would run locally (see README "Shipping
+      # installers"). `cargo tauri build` still honors
+      # TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) if those repo secrets are ever set.
+      - name: Build & bundle (${{ matrix.arch }})
+        shell: pwsh
+        run: .\run.ps1 -Target ${{ matrix.arch }}
+
+      # Always publish the built installers as workflow artifacts. On a dry run
+      # (no tag) these are the only output; on a tag push the `publish` job
+      # downloads them and attaches them to the GitHub Release.
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipster-${{ matrix.arch }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+          if-no-files-found: warn
+
+  # Runs only once every build matrix leg has succeeded (`needs:` waits on the
+  # whole matrix and is skipped if any leg fails), so the release is created
+  # only after both x64 and arm64 installers exist. Downloads the artifacts and
+  # attaches them to the tag's release via the gh CLI.
+  publish:
+    name: Publish release
+    needs: build
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release and attach installers
+        shell: bash
+        run: |
+          tag="${{ github.ref_name }}"
+          mapfile -t files < <(find dist -type f -name '*.exe')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no installers found to upload" >&2
+            exit 1
+          fi
+          if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$tag" "${files[@]}" \
+              --repo "${{ github.repository }}" \
+              --title "Clipster $tag" \
+              --generate-notes
+          fi
+
+      # GITHUB_TOKEN-created releases do not trigger release-event workflows.
+      # workflow_dispatch is exempt, so explicitly refresh the Pages site.
+      - name: Refresh GitHub Pages
+        shell: bash
+        run: gh workflow run pages.yml --repo "${{ github.repository }}"

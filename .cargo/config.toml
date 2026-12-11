@@ -1,0 +1,16 @@
+# Convenience aliases so cargo subcommands can be run from the repository root,
+# even though the crate itself lives in src-tauri/ (standard Tauri layout).
+#
+# These require the MSVC build environment on PATH (for bundled SQLite). Use
+# ./run.ps1 (which loads it automatically) or a "Developer PowerShell for VS".
+[alias]
+dev = "run --manifest-path src-tauri/Cargo.toml"
+app-build = "build --manifest-path src-tauri/Cargo.toml"
+app-test = "test --manifest-path src-tauri/Cargo.toml"
+
+# candle's gemm-f16 kernels (pulled in by the CLIP embeddings feature) use
+# Armv8.2 half-precision (FEAT_FP16) NEON instructions in inline asm, which the
+# default Windows ARM64 baseline doesn't enable. All Windows-on-ARM devices
+# (Snapdragon) implement FEAT_FP16, so enable it so those kernels assemble.
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+fp16"]

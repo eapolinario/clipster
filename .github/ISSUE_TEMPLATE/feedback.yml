@@ -1,0 +1,49 @@
+name: Feedback / feature request
+description: Share feedback, report a bug, or suggest a feature for Clipster.
+title: "[Feedback] "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to share feedback on Clipster! :clipboard:
+        Please fill out as much as you can — screenshots and version info help a lot.
+
+  - type: dropdown
+    id: type
+    attributes:
+      label: What kind of feedback is this?
+      options:
+        - Bug report
+        - Feature request
+        - General feedback / comment
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened, or what would you like to see? Be as specific as you can.
+      placeholder: |
+        For bugs: what did you expect vs. what actually happened, and steps to reproduce.
+        For feature requests: what problem would this solve for you?
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Clipster version
+      description: Shown in the About dialog (e.g. v1.2.3).
+      placeholder: v1.2.3
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Logs, screenshots, links, or other context.
+    validations:
+      required: false
