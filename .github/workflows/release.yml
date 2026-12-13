@@ -55,12 +55,13 @@ jobs:
           }
           Write-Host "Tag v$tagVersion matches Cargo.toml version $manifestVersion"
 
-      # Install Rust with rustup.
+      # Install the Rust toolchain pinned in rust-toolchain.toml and add the
+      # target for this matrix leg.
       - name: Set up Rust
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal --no-self-update
-          rustup default stable
+          rustup set profile minimal
+          rustup toolchain install
           rustup target add ${{ matrix.target }}
 
       # Registry archives and Git checkouts are independent of the app target.
