@@ -20,35 +20,8 @@ on:
     - cron: '34 7 * * 6'
 
 jobs:
-  # GitHub Code Scanning requires a public repository on personal accounts.
-  # Skip on private repositories; activates automatically once the repo is public.
-  # On push and pull_request, github.event.repository.private is true and the job
-  # skips without starting a runner. On schedule, github.event.repository is unset,
-  # so this job queries the API instead.
-  check-visibility:
-    name: Check repository visibility
-    if: toJSON(github.event.repository.private) != 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      is_public: ${{ steps.visibility.outputs.is_public }}
-    steps:
-    - id: visibility
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        is_private="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private')"
-        if [ "$is_private" = "false" ]; then
-          echo "is_public=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "is_public=false" >> "$GITHUB_OUTPUT"
-        fi
-
   analyze:
     name: Analyze (${{ matrix.language }})
-    needs: check-visibility
-    if: needs.check-visibility.outputs.is_public == 'true'
     # Runner size impacts CodeQL analysis time. To learn more, please see:
     #   - https://gh.io/recommended-hardware-resources-for-running-codeql
     #   - https://gh.io/supported-runners-and-hardware-resources
