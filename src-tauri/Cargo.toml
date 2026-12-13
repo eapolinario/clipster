@@ -1,8 +1,10 @@
 [package]
 name = "clipster"
 version = "0.6.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "A fast, searchable clipboard history manager for Windows"
+authors = ["Eduardo Apolinario"]
+license = "MIT"
+repository = "https://github.com/eapolinario/clipster"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
