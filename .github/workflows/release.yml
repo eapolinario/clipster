@@ -169,6 +169,6 @@ jobs:
             gh release create "$tag" "${files[@]}" \
               --repo "$GITHUB_REPOSITORY" \
               --title "Clipster $tag" \
-              --notes "See the [Code signing policy](https://github.com/$GITHUB_REPOSITORY#code-signing-policy)." \
+              --notes "Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See the [Code signing policy](https://github.com/$GITHUB_REPOSITORY#code-signing-policy)." \
               --generate-notes
           fi
