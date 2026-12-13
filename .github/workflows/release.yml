@@ -167,7 +167,8 @@ jobs:
             gh release upload "$tag" "${files[@]}" --clobber --repo "${{ github.repository }}"
           else
             gh release create "$tag" "${files[@]}" \
-              --repo "${{ github.repository }}" \
+              --repo "$GITHUB_REPOSITORY" \
               --title "Clipster $tag" \
+              --notes "See the [Code signing policy](https://github.com/$GITHUB_REPOSITORY#code-signing-policy)." \
               --generate-notes
           fi

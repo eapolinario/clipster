@@ -415,6 +415,24 @@ Clipster/
 └─ rust-toolchain.toml  # pins the Rust toolchain to stable
 ```
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+Team roles:
+
+- Committers and reviewers: [Eduardo Apolinario (@eapolinario)](https://github.com/eapolinario)
+- Approvers: [Eduardo Apolinario (@eapolinario)](https://github.com/eapolinario)
+
+Privacy policy:
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+Clipboard contents (text, images, thumbnails, OCR text, and embeddings) are stored locally in `%APPDATA%\clipster` and never leave the device. Network requests happen only when triggered by the user:
+
+- Enabling **Image search** in Settings downloads the CLIP ViT-B/32 model files once from [Hugging Face](https://huggingface.co/openai/clip-vit-base-patch32) ([Hugging Face Privacy Policy](https://huggingface.co/privacy)).
+- Selecting **Check for updates** or **Update and restart** in Settings queries [GitHub](https://github.com/eapolinario/clipster/releases) for release metadata and downloads the installer. Selecting **Send feedback** in the About dialog opens GitHub Issues in the default browser ([GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)).
+
 ## License
 
 Licensed under the [MIT License](LICENSE).

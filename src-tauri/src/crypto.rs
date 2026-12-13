@@ -17,9 +17,8 @@
 
 use std::path::Path;
 
-use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::aead::{Aead, AeadCore, KeyInit};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
-use rand::RngCore;
 
 /// Marker prefixing every ciphertext blob produced by [`Cipher::encrypt`].
 const MAGIC: [u8; 4] = *b"CLP1";
@@ -43,15 +42,14 @@ impl Cipher {
 
     /// Encrypt `plaintext` to `MAGIC || nonce || ciphertext+tag`.
     pub fn encrypt(&self, plaintext: &[u8]) -> Vec<u8> {
-        let mut nonce = [0u8; NONCE_LEN];
-        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        let nonce = Aes256Gcm::generate_nonce(rand::rngs::OsRng);
         let ct = self
             .inner
-            .encrypt(Nonce::from_slice(&nonce), plaintext)
+            .encrypt(&nonce, plaintext)
             .expect("AES-GCM encryption is infallible for a valid key/nonce");
         let mut out = Vec::with_capacity(MAGIC.len() + NONCE_LEN + ct.len());
         out.extend_from_slice(&MAGIC);
-        out.extend_from_slice(&nonce);
+        out.extend_from_slice(nonce.as_slice());
         out.extend_from_slice(&ct);
         out
     }
